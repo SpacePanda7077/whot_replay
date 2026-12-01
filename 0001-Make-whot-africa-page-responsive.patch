@@ -1,0 +1,276 @@
+From 943a6c9aeb93c57cb275fbee3ca0ccae5a67924d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 1 Dec 2026 08:25:15 +0100
+Subject: [PATCH] Make whot-africa page responsive
+
+Fix card and feature labels overlapping text, social links overflowing,
+and Play Store clicks also triggering the App Store handler.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012RE9UbdhW2TskWaS1H33Qc
+---
+ src/pages/whot-africa/Landing.tsx      | 29 +++++++++++-----------
+ src/pages/whot-africa/about.tsx        | 21 ++++++++--------
+ src/pages/whot-africa/experience.tsx   | 34 +++++++++++++-------------
+ src/pages/whot-africa/key-features.tsx | 10 ++++----
+ 4 files changed, 47 insertions(+), 47 deletions(-)
+
+diff --git a/src/pages/whot-africa/Landing.tsx b/src/pages/whot-africa/Landing.tsx
+index 101eda7..fab88f2 100644
+--- a/src/pages/whot-africa/Landing.tsx
++++ b/src/pages/whot-africa/Landing.tsx
+@@ -23,22 +23,20 @@ export default function Landing() {
+ 
+     return (
+         <>
+-            <div className="relative bg-[url('/assets/react/landing-1.png')] bg-cover pt-30 flex gap-10 w-full h-full py-4">
+-                <div className="w-full flex flex-col gap-6 items-center justify-center">
++            <div className="relative bg-[url('/assets/react/landing-1.png')] bg-cover flex gap-6 lg:gap-10 w-full h-full px-4 pt-30 pb-8">
++                <div className="w-full min-w-0 flex flex-col gap-6 items-center justify-center text-center">
+                     <div className="bg-[#FFB800]/20 w-fit px-4 py-1 rounded-3xl border border-[#FFB800] text-[#FFB800]">
+                         Premier Mobile Gaming
+                     </div>
+-                    <h1 className="text-6xl text-white font-bold">
++                    <h1 className="text-5xl sm:text-6xl text-white font-bold">
+                         Play to <span className="text-[#FFB800]">Win</span>
+                     </h1>
+-                    <p className="text-center">
++                    <p className="text-center max-w-md text-balance">
+                         The classic Whot card game reborn for the digital era.
+-                        <br />
+                         Compete, connect and earn real cash prizes — anytime,
+-                        <br />
+                         anywhere.
+                     </p>
+-                    <div className="flex items-center gap-5">
++                    <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-5">
+                         <button className="flex items-center gap-2 bg-gradient-to-tr from-[#FFB800] to-[#ff9600] p-4 rounded-lg text-[#370723] font-bold">
+                             <IoPhonePortraitOutline size={24} /> Start Earning
+                             Now
+@@ -50,11 +48,10 @@ export default function Landing() {
+                             Explore Features
+                         </button>
+                     </div>
+-                    <div
+-                        onClick={redirectToAppStore}
+-                        className="flex items-center gap-5 text-white z-100"
+-                    >
+-                        <button className="flex flex-col p-2 rounded-lg font-bold border border-[#FFB800]/70 px-5 bg-white/3 cursor-pointer">
++                    <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-5 text-white z-100">
++                        <button
++                            onClick={redirectToAppStore}
++                            className="flex flex-col p-2 rounded-lg font-bold border border-[#FFB800]/70 px-5 bg-white/3 cursor-pointer">
+                             <div className="text-xs">Download on</div>
+                             <div className="text-white flex gap-2 items-center">
+                                 <PiAppStoreLogoBold />
+@@ -73,8 +70,12 @@ export default function Landing() {
+                         </button>
+                     </div>
+                 </div>
+-                <div className="hidden md:flex w-full">
+-                    <img src="assets/react/two_phones.png" loading="lazy" />
++                <div className="hidden md:flex w-full min-w-0 items-center justify-center">
++                    <img
++                        src="assets/react/two_phones.png"
++                        loading="lazy"
++                        className="w-full max-w-[577px] h-auto"
++                    />
+                 </div>
+                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-30 bg-gradient-to-b from-transparent to-black/80" />
+             </div>
+diff --git a/src/pages/whot-africa/about.tsx b/src/pages/whot-africa/about.tsx
+index 00b295d..9effa05 100644
+--- a/src/pages/whot-africa/about.tsx
++++ b/src/pages/whot-africa/about.tsx
+@@ -12,9 +12,9 @@ export default function About() {
+     return (
+         <>
+             <div className=" flex flex-col text-center gap-7 items-center justify-center w-full  ">
+-                <div className="border border-[#FFB800]/20 w-[100%] flex flex-col lg:flex-row text-start gap-7 py-4 px-10 rounded-lg bg-[url('/assets/footer.png')] bg-cover">
+-                    <div className="w-[100%] flex items-center gap-5">
+-                        <div className="flex gap-2 hidden lg:block items-center">
++                <div className="border border-[#FFB800]/20 w-full flex flex-col xl:flex-row text-start gap-7 py-6 px-4 sm:px-10 rounded-lg bg-[url('/assets/footer.png')] bg-cover">
++                    <div className="w-full min-w-0 flex items-center justify-center xl:justify-start gap-5">
++                        <div className="hidden lg:block shrink-0">
+                             <img
+                                 src="assets/react/logo.png"
+                                 alt="logo"
+@@ -22,26 +22,25 @@ export default function About() {
+                             />
+                         </div>
+                         <div>
+-                            <h1 className="text-white text-3xl font-bold text-center lg:text-start ">
++                            <h1 className="text-white text-2xl sm:text-3xl font-bold text-center lg:text-start">
+                                 About Whot Africa
+                             </h1>
+-                            <p className="text-xs text-center lg:text-start">
++                            <p className="text-xs text-center lg:text-start max-w-2xl">
+                                 WHOT is a premier interactive entertainment
+                                 platform for the mobile world. Our diverse
+                                 collection of
+-                                <br /> engaging games, including the digitized
++                                engaging games, including the digitized
+                                 Whot card game, connects people globally. With a
+                                 portfolio of over
+-                                <br /> 200 entertaining titles, we bring joy to
++                                200 entertaining titles, we bring joy to
+                                 players worldwide — creating memorable gaming
+                                 experiences that
+-                                <br />
+                                 transcend borders.
+                             </p>
+                         </div>
+                     </div>
+-                    <div className="w-[100%] lg:w-[25%] flex flex-col gap-4">
+-                        <div className="flex justify-center gap-4 text-white">
++                    <div className="w-full xl:w-auto xl:max-w-lg xl:shrink-0 flex flex-col justify-center gap-4">
++                        <div className="flex flex-wrap justify-center gap-x-4 gap-y-3 text-white text-sm sm:text-base">
+                             <div
+                                 onClick={() =>
+                                     redirectTo(
+@@ -85,7 +84,7 @@ export default function About() {
+                             © 2027 WHOT Africa. All Rights Reserved. WHOT Africa
+                             and the WHOT Africa logo are trademarks of WHOT
+                             Studios.
+-                            <br /> Any unauthorized use, reproduction, or
++                            <br className="hidden sm:block" /> Any unauthorized use, reproduction, or
+                             distribution is strictly prohibited.{" "}
+                             <span
+                                 onClick={() => navigate("/terms")}
+diff --git a/src/pages/whot-africa/experience.tsx b/src/pages/whot-africa/experience.tsx
+index 98685c8..f34cf70 100644
+--- a/src/pages/whot-africa/experience.tsx
++++ b/src/pages/whot-africa/experience.tsx
+@@ -6,20 +6,20 @@ import { HiUsers } from "react-icons/hi2";
+ export default function Experience() {
+     return (
+         <>
+-            <div className="pt-10 px-4 flex items-center justify-between gap-10 w-full bg-[url('/assets/react/landing-1.png')] bg-cover ">
+-                <div className="relative hidden lg:flex pl-10 w-full">
++            <div className="pt-10 px-4 grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)_240px] xl:grid-cols-[340px_minmax(0,1fr)_300px] items-center gap-x-10 gap-y-6 w-full bg-[url('/assets/react/landing-1.png')] bg-cover ">
++                <div className="relative hidden lg:block self-end w-[240px] xl:w-[340px]">
+                     <img
+                         src="assets/react/phone.svg"
+-                        className="max-w-50 relative z-20"
++                        className="block w-[135px] xl:w-[190px] relative z-20"
+                     />
+-                    <div className="absolute left-50 bottom-0">
++                    <div className="absolute left-[105px] xl:left-[150px] bottom-0">
+                         <img
+                             src="assets/react/card.svg"
+-                            className="max-w-50 -z-200"
++                            className="block w-[135px] xl:w-[190px]"
+                         />
+                     </div>
+                 </div>
+-                <div className="w-full">
++                <div className="w-full min-w-0 pb-8">
+                     <div className="text-start text-2xl text-white font-bold">
+                         <h1>Immerse Yourself in a</h1>
+                         <h1>
+@@ -33,29 +33,29 @@ export default function Experience() {
+                     <p className="text-xs text-start">
+                         Over 200 entertaining titles, a digitized Whot card
+                         game, and a global community
+-                        <br /> — all in the palm of your hand.
++                        — all in the palm of your hand.
+                     </p>
+-                    <div className="mt-10 grid grid-cols-2 text-white font-bold gap-5 md:grid-cols-4 justify-between items-center">
++                    <div className="mt-6 sm:mt-10 grid grid-cols-1 min-[400px]:grid-cols-2 md:grid-cols-4 lg:grid-cols-2 min-[1700px]:grid-cols-4 text-white font-bold gap-5 items-center">
+                         <div className="flex items-center w-full gap-2">
+-                            <div className="p-2 bg-[#550237] rounded-lg border border-[#FFB800]">
++                            <div className="shrink-0 p-2 bg-[#550237] rounded-lg border border-[#FFB800]">
+                                 <IoGameController size={32} color="#FFB800" />
+                             </div>
+                             <p className="text-xs">Offline & Online Modes</p>
+                         </div>
+                         <div className="flex items-center w-full gap-2">
+-                            <div className="p-2 bg-[#550237] rounded-lg border border-[#FFB800]">
++                            <div className="shrink-0 p-2 bg-[#550237] rounded-lg border border-[#FFB800]">
+                                 <BsShieldFillPlus size={32} color="#FFB800" />
+                             </div>
+                             <p className="text-xs">User Friendly Controls</p>
+                         </div>
+                         <div className="flex items-center w-full gap-2">
+-                            <div className="p-2 bg-[#550237] rounded-lg border border-[#FFB800]">
++                            <div className="shrink-0 p-2 bg-[#550237] rounded-lg border border-[#FFB800]">
+                                 <FaStar size={32} color="#FFB800" />
+                             </div>
+                             <p className="text-xs">Classic Digital Fusion</p>
+                         </div>
+                         <div className="flex items-center w-full gap-2">
+-                            <div className="p-2 bg-[#550237] rounded-lg border border-[#FFB800]">
++                            <div className="shrink-0 p-2 bg-[#550237] rounded-lg border border-[#FFB800]">
+                                 <HiUsers size={32} color="#FFB800" />
+                             </div>
+                             <p className="text-xs">Connect With Friends</p>
+@@ -63,7 +63,7 @@ export default function Experience() {
+                     </div>
+                 </div>
+ 
+-                <div className="w-full hidden lg:block">
++                <div className="w-full hidden lg:block pb-8 self-center">
+                     <div className="flex flex-col gap-4 bg-[#25021D] px-4 py-5 rounded-lg">
+                         <h1 className="text-lg font-bold">
+                             Why play{" "}
+@@ -72,19 +72,19 @@ export default function Experience() {
+ 
+                         <div className="flex flex-col gap-1">
+                             <div className="flex items-center gap-2">
+-                                <FaCheckCircle size={24} color="#FFB800" /> Real
++                                <FaCheckCircle className="shrink-0" size={24} color="#FFB800" /> Real
+                                 Cash Prize
+                             </div>
+                             <div className="flex items-center gap-2">
+-                                <FaCheckCircle size={24} color="#FFB800" />
++                                <FaCheckCircle className="shrink-0" size={24} color="#FFB800" />
+                                 Play Anytime, Anywhere
+                             </div>
+                             <div className="flex items-center gap-2">
+-                                <FaCheckCircle size={24} color="#FFB800" />
++                                <FaCheckCircle className="shrink-0" size={24} color="#FFB800" />
+                                 Smooth Experience
+                             </div>
+                             <div className="flex items-center gap-2">
+-                                <FaCheckCircle size={24} color="#FFB800" />{" "}
++                                <FaCheckCircle className="shrink-0" size={24} color="#FFB800" />{" "}
+                                 Compete with players Across Nigeria
+                             </div>
+                         </div>
+diff --git a/src/pages/whot-africa/key-features.tsx b/src/pages/whot-africa/key-features.tsx
+index 700953a..3f54a5e 100644
+--- a/src/pages/whot-africa/key-features.tsx
++++ b/src/pages/whot-africa/key-features.tsx
+@@ -27,7 +27,7 @@ export default function KeyFeatures() {
+     ];
+     return (
+         <>
+-            <section id="features" className="py-10 w-full px-8 bg-[#370025]">
++            <section id="features" className="py-10 w-full px-4 sm:px-8 bg-[#370025]">
+                 {/* <div className="text-center">
+                     <h2 className="text-3xl text-white font-bold">
+                         Key <span className="text-[#FFB800]">Features</span>
+@@ -35,16 +35,16 @@ export default function KeyFeatures() {
+                     <p>Everything you need to play, win and have fun</p>
+                 </div> */}
+ 
+-                <div className="grid grid-cols-1 md:grid-cols-4 gap-6 w-full">
++                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-6 w-full">
+                     {keyfeatures.map((features, i) => (
+                         <div
+                             key={i}
+-                            className="flex  gap-2 text-center bg-[#2B061C] items-center border-2 border-[#FFB800]/60 p-4 rounded-lg"
++                            className="flex gap-3 text-left bg-[#2B061C] items-center border-2 border-[#FFB800]/60 p-4 rounded-lg"
+                         >
+-                            <div className="text-2xl text-[#FFB800] p-2 border border-[#FFB800]/20 p-4 rounded-lg bg-gradient-to-b from-[#A4058A] to-[#AE024F] ">
++                            <div className="shrink-0 text-2xl text-[#FFB800] p-2 border border-[#FFB800]/20 p-4 rounded-lg bg-gradient-to-b from-[#A4058A] to-[#AE024F] ">
+                                 {features.Icon}
+                             </div>
+-                            <div className="flex flex-col gap-2 items-start">
++                            <div className="flex min-w-0 flex-col gap-2 items-start">
+                                 <h2 className="text-white font-semibold">
+                                     {features.topic}
+                                 </h2>
+-- 
+2.43.0
+

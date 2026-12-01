@@ -12,9 +12,9 @@ export default function About() {
     return (
         <>
             <div className=" flex flex-col text-center gap-7 items-center justify-center w-full  ">
-                <div className="border border-[#FFB800]/20 w-[100%] flex flex-col lg:flex-row text-start gap-7 py-4 px-10 rounded-lg bg-[url('/assets/footer.png')] bg-cover">
-                    <div className="w-[100%] flex items-center gap-5">
-                        <div className="flex gap-2 hidden lg:block items-center">
+                <div className="border border-[#FFB800]/20 w-full flex flex-col xl:flex-row text-start gap-7 py-6 px-4 sm:px-10 rounded-lg bg-[url('/assets/footer.png')] bg-cover">
+                    <div className="w-full min-w-0 flex items-center justify-center xl:justify-start gap-5">
+                        <div className="hidden lg:block shrink-0">
                             <img
                                 src="assets/react/logo.png"
                                 alt="logo"
@@ -22,26 +22,25 @@ export default function About() {
                             />
                         </div>
                         <div>
-                            <h1 className="text-white text-3xl font-bold text-center lg:text-start ">
+                            <h1 className="text-white text-2xl sm:text-3xl font-bold text-center lg:text-start">
                                 About Whot Africa
                             </h1>
-                            <p className="text-xs text-center lg:text-start">
+                            <p className="text-xs text-center lg:text-start max-w-2xl">
                                 WHOT is a premier interactive entertainment
                                 platform for the mobile world. Our diverse
                                 collection of
-                                <br /> engaging games, including the digitized
+                                engaging games, including the digitized
                                 Whot card game, connects people globally. With a
                                 portfolio of over
-                                <br /> 200 entertaining titles, we bring joy to
+                                200 entertaining titles, we bring joy to
                                 players worldwide — creating memorable gaming
                                 experiences that
-                                <br />
                                 transcend borders.
                             </p>
                         </div>
                     </div>
-                    <div className="w-[100%] lg:w-[25%] flex flex-col gap-4">
-                        <div className="flex justify-center gap-4 text-white">
+                    <div className="w-full xl:w-auto xl:max-w-lg xl:shrink-0 flex flex-col justify-center gap-4">
+                        <div className="flex flex-wrap justify-center gap-x-4 gap-y-3 text-white text-sm sm:text-base">
                             <div
                                 onClick={() =>
                                     redirectTo(
@@ -85,7 +84,7 @@ export default function About() {
                             © 2027 WHOT Africa. All Rights Reserved. WHOT Africa
                             and the WHOT Africa logo are trademarks of WHOT
                             Studios.
-                            <br /> Any unauthorized use, reproduction, or
+                            <br className="hidden sm:block" /> Any unauthorized use, reproduction, or
                             distribution is strictly prohibited.{" "}
                             <span
                                 onClick={() => navigate("/terms")}
