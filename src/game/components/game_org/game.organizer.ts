@@ -53,6 +53,9 @@ export class GameOrganizer {
     // frames after a refresh.
     instant = false;
 
+    // So the "market finished" notice only shows once per game.
+    market_announced = false;
+
     // Everything drawn for the betting preview, removed when the game starts.
     preview_objects: Phaser.GameObjects.Container[] = [];
 
@@ -150,6 +153,7 @@ export class GameOrganizer {
         this.players = [];
         this.initial_deck = [];
         this.market_offset = 0;
+        this.market_announced = false;
 
         players.forEach((decks, playerIndex) => {
             const placemant = this.placements[playerIndex];
@@ -165,6 +169,37 @@ export class GameOrganizer {
         });
 
         this.arrange_market(initial_deck);
+    }
+
+    // Banner shown when the last market card has been taken. Returns true if
+    // it was shown by this call.
+    announce_market_finished() {
+        if (this.market_announced || this.initial_deck.length > 0) return false;
+        this.market_announced = true;
+
+        const x = this.scene.scale.width / 2;
+        const y = this.scene.scale.height / 2;
+        const banner = this.scene.add
+            .text(x, y, "Market finished!", {
+                fontStyle: "bold",
+                fontSize: "56px",
+                color: "#ffd700",
+                backgroundColor: "#2c071a",
+                padding: { x: 32, y: 18 },
+            })
+            .setOrigin(0.5)
+            .setDepth(5000000)
+            .setScale(0);
+
+        this.scene.tweens.chain({
+            targets: banner,
+            tweens: [
+                { scale: 1, duration: 300, ease: "Back.easeOut" },
+                { alpha: 0, delay: 1600, duration: 300 },
+            ],
+            onComplete: () => banner.destroy(),
+        });
+        return true;
     }
 
     arrange_market(market_decks: Card_Info[]) {

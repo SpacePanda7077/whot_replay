@@ -6,7 +6,8 @@ import { useReplayStore } from "../store/replay.store";
 
 const POLL_MS = 5_000; // refetch /api/games
 const CHECK_MS = 5_000; // re-check end times between refetches
-const END_LINGER_MS = 5_000; // keep the finished board on screen briefly
+// Long enough for the card count and then the winner screen.
+const END_LINGER_MS = 14_000;
 
 // Owns the three live slots: keeps the replay list fresh and swaps any game
 // that has ended for another locked game that isn't already in a slot.

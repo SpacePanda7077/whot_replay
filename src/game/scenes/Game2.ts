@@ -2,6 +2,7 @@ import { Scene, Scenes } from "phaser";
 import { EventBus } from "../EventBus";
 
 import { GameOrganizer } from "../components/game_org/game.organizer";
+import { show_card_count } from "../components/card_count";
 import { Players } from "../../store/replay.store";
 import { Card_Info, Hands, suit_shapes } from "../repaly.data";
 
@@ -23,6 +24,8 @@ const FAST_FORWARD_THRESHOLD = 3;
 const BATCH_WINDOW_MS = 50;
 // Let the last card animation play before the winner screen takes over.
 const WINNER_DELAY_MS = 800;
+// Longer wait if the "market finished" banner has only just appeared.
+const MARKET_NOTICE_MS = 2200;
 const WINNER_DEPTH = 100000100;
 // Player colours: index 0 = orange side, index 1 = blue side.
 const WINNER_COLORS = [0xf97316, 0x3b82f6];
@@ -44,6 +47,8 @@ export class Game2 extends Scene {
     winner_objects: Phaser.GameObjects.GameObject[] = [];
     winner_timer?: Phaser.Time.TimerEvent;
     winner_active = false;
+    cancel_count?: () => void;
+    market_notice_at = -Infinity;
 
     constructor() {
         super("Game2");
@@ -63,6 +68,8 @@ export class Game2 extends Scene {
         this.winner_objects = [];
         this.winner_timer = undefined;
         this.winner_active = false;
+        this.cancel_count = undefined;
+        this.market_notice_at = -Infinity;
 
         const width = this.scale.width;
         const height = this.scale.height;
@@ -169,19 +176,61 @@ export class Game2 extends Scene {
         this.schedule_drain();
     };
 
-    handle_game_end = (data: { winner_player_index: number }) => {
+    handle_game_end = (data: {
+        winner_player_index: number;
+        final_hands?: Card_Info[][];
+    }) => {
         console.log(data);
         if (this.winner_active) return; // already showing / scheduled
         this.winner_active = true;
-        this.winner_timer = this.time.delayedCall(WINNER_DELAY_MS, () => {
+        // Apply any frames still waiting, so the board is final.
+        this.drain_frames();
+
+        const notice_left =
+            this.market_notice_at + MARKET_NOTICE_MS - this.time.now;
+        this.winner_timer = this.time.delayedCall(
+            Math.max(WINNER_DELAY_MS, notice_left),
+            () => this.count_cards(data),
+        );
+    };
+
+    // Adds up both hands on screen, then shows the winner.
+    count_cards(data: {
+        winner_player_index: number;
+        final_hands?: Card_Info[][];
+    }) {
+        const finish = () => {
             this.blind_cover.setVisible(true);
             this.show_winner_screen(data.winner_player_index);
-        });
-    };
+        };
+
+        // Prefer the server's final hands; otherwise use what is on screen.
+        const hands = [0, 1].map(
+            (i) =>
+                data.final_hands?.[i] ??
+                this.organizer.players[i]?.cards.map((c) => ({
+                    suit: suit_shapes.indexOf(c.shape),
+                    number: c.number,
+                })),
+        );
+        if (!hands[0] || !hands[1]) return finish();
+
+        this.cancel_count = show_card_count(
+            this,
+            this.organizer,
+            [0, 1].map((i) => this.player_info?.[i]?.full_name ?? ""),
+            hands as Card_Info[][],
+            WINNER_DEPTH,
+            (obj) => this.winner_objects.push(obj),
+            finish, // the winner screen clears the count first
+        );
+    }
 
     hide_winner_screen() {
         this.winner_timer?.remove(false);
         this.winner_timer = undefined;
+        this.cancel_count?.();
+        this.cancel_count = undefined;
         this.winner_active = false;
         for (const obj of this.winner_objects) {
             this.tweens.killTweensOf(obj);
@@ -464,6 +513,9 @@ export class Game2 extends Scene {
                     } else {
                         console.log("Cant Find Card In Market");
                     }
+                }
+                if (this.organizer.announce_market_finished()) {
+                    this.market_notice_at = this.time.now;
                 }
                 break;
             }
