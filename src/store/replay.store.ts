@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { Hands } from "../game/repaly.data";
 
 export type Players = [
     {
@@ -26,6 +27,8 @@ export type replay = {
     ends_at: string;
     players: Players;
     ended: boolean;
+    // Only sent once betting is open; absent while scheduled.
+    hands?: Hands;
 };
 
 export type accumulator = {
@@ -47,12 +50,16 @@ type replays = {
     // Games whose stream finished (SSE "end"). Authoritative, never reused.
     ended: Record<string, true>;
     setLiveReplay: (replay: replay[]) => void;
+    // Dealt cards by game id, from /api/games or the `preview` event. Kept
+    // apart from the list so a refetch cannot wipe them.
+    hands: Record<string, Hands>;
+    attachHands: (game_id: string, hands: Hands) => void;
     accumulator: accumulator[];
     setReplays: (replays: replay[]) => void;
     setAccumulator: (accumulator: accumulator[]) => void;
     setWatchIndex: (index: number) => void;
     markEnded: (game_id: string) => void;
-    // Replace every ended live game with another locked game (same slot),
+    // Replace every ended live game with a locked or open game (same slot),
     // and fill empty slots. Safe to call as often as you like.
     syncLiveReplays: () => void;
 };
@@ -79,7 +86,15 @@ export const useReplayStore = create<replays>((set, get) => ({
     accumulator: [],
     setAccumulator: (accumulator) => set({ accumulator }),
     setLiveReplay: (replay) => set({ live_replay: replay }),
-    setReplays: (replays) => set({ replays }),
+    setReplays: (replays) =>
+        set((s) => {
+            const hands = { ...s.hands };
+            for (const r of replays) if (r.hands) hands[r.id] = r.hands;
+            return { replays, hands };
+        }),
+    hands: {},
+    attachHands: (game_id, hands) =>
+        set((s) => ({ hands: { ...s.hands, [game_id]: hands } })),
     setWatchIndex: (index) => set({ watchIndex: index }),
 
     markEnded: (game_id) =>
@@ -88,23 +103,31 @@ export const useReplayStore = create<replays>((set, get) => ({
         ),
 
     syncLiveReplays: () => {
-        const { live_replay, replays, ended } = get();
+        const { live_replay, replays, ended, hands } = get();
 
         const is_ended = (r: replay) => !!ended[r.id] || ended_by_time(r);
         const latest = new Map(replays.map((r) => [r.id, r]));
         const in_use = new Set(live_replay.map((r) => r.id));
 
-        // Replacement candidates: locked, not over, not already in a slot.
-        // Soonest start first.
+        // Betting is open (the preview can arrive before the list says so).
+        const is_open = (r: replay) =>
+            r.status === "open" || (r.status === "scheduled" && !!hands[r.id]);
+
+        // Replacement candidates: locked or open, not over, not already in a
+        // slot. Games being played come first, then soonest start.
         const pool = replays
             .filter(
                 (r) =>
-                    r.status === "locked" && !is_ended(r) && !in_use.has(r.id),
+                    (r.status === "locked" || is_open(r)) &&
+                    !is_ended(r) &&
+                    !in_use.has(r.id),
             )
             .sort(
                 (a, b) =>
+                    Number(b.status === "locked") -
+                        Number(a.status === "locked") ||
                     (Date.parse(a.starts_at) || 0) -
-                    (Date.parse(b.starts_at) || 0),
+                        (Date.parse(b.starts_at) || 0),
             );
 
         const next = [...live_replay];
@@ -120,7 +143,14 @@ export const useReplayStore = create<replays>((set, get) => ({
                 const over = fresh
                     ? is_ended(fresh)
                     : !!ended[current.id] || replays.length > 0;
-                if (!over) continue;
+                if (!over) {
+                    // Keep the slot's status current (open -> locked).
+                    if (fresh && fresh.status !== current.status) {
+                        next[i] = { ...current, status: fresh.status };
+                        changed = true;
+                    }
+                    continue;
+                }
             }
 
             const replacement = pool.shift();

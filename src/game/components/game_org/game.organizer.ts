@@ -2,7 +2,8 @@ import { Scene } from "phaser";
 
 import { Card } from "../Card";
 import { Player } from "../Player";
-import { Card_Info, suit_shapes } from "../../repaly.data";
+import { Card_Info, Hands, suit_shapes } from "../../repaly.data";
+import { CardCounterAndAvatar } from "../Card_Counter_anD_Avatar";
 import { Players } from "../../../store/replay.store";
 
 export type placement = {
@@ -10,7 +11,34 @@ export type placement = {
     y: number;
     rot: number;
     play_rot: number;
+    // Centre of the fan of cards this player holds.
+    hand_x: number;
+    hand_y: number;
+    // +1: fan arches upwards (bottom player), -1: downwards (top player).
+    side: number;
 };
+
+// Depth of held cards, so each one overlaps the card to its left.
+export const HAND_DEPTH = 1000;
+const CARD_SPACING = 88;
+const MAX_FAN_WIDTH = 440; // big hands squeeze together to stay in this
+
+// Where card `index` of `total` sits in a player's hand.
+export function fan_position(place: placement, index: number, total: number) {
+    const half = (total - 1) / 2;
+    const k = index - half;
+    const t = half > 0 ? k / half : 0; // -1 (left edge) .. 1 (right edge)
+    const spacing =
+        total > 1
+            ? Math.min(CARD_SPACING, MAX_FAN_WIDTH / (total - 1))
+            : 0;
+
+    return {
+        x: place.hand_x + k * spacing,
+        y: place.hand_y + place.side * t * t * 25,
+        rot: place.side * t * 15,
+    };
+}
 
 export class GameOrganizer {
     initial_deck: Card[] = [];
@@ -25,14 +53,37 @@ export class GameOrganizer {
     // frames after a refresh.
     instant = false;
 
+    // Everything drawn for the betting preview, removed when the game starts.
+    preview_objects: Phaser.GameObjects.Container[] = [];
+
     constructor(scene: Scene) {
         this.scene = scene;
         const width = scene.scale.width;
         const height = scene.scale.height;
 
+        // The fans sit above and below the play pile, so each avatar goes
+        // off to one side of its own cards.
         this.placements = [
-            { x: width / 2 + 100, y: height - 100, rot: 0, play_rot: 60 }, // 0: bottom
-            { x: width / 2 - 100, y: 100, rot: 0, play_rot: 40 }, // 1: top
+            // 0: bottom
+            {
+                x: width + 16,
+                y: height - 148,
+                rot: 0,
+                play_rot: 60,
+                hand_x: width / 2,
+                hand_y: height - 120,
+                side: 1,
+            },
+            // 1: top
+            {
+                x: 130,
+                y: 70,
+                rot: 0,
+                play_rot: 40,
+                hand_x: width / 2,
+                hand_y: 120,
+                side: -1,
+            },
         ];
 
         this.turn_circle = this.scene.add
@@ -45,6 +96,49 @@ export class GameOrganizer {
             repeat: -1,
             duration: 1000,
         });
+    }
+
+    // Both players holding their cards face up in a fan.
+    show_preview(players: Players, hands: Hands) {
+        this.clear_preview();
+
+        players.forEach((info, playerIndex) => {
+            const place = this.placements[playerIndex];
+            const cards = hands[info.player_index];
+
+            cards.forEach((info_card, i) => {
+                const { x, y, rot } = fan_position(place, i, cards.length);
+                const card = new Card(
+                    this.scene,
+                    suit_shapes[info_card.suit],
+                    info_card.number,
+                    x,
+                    y,
+                    rot,
+                    playerIndex,
+                    0,
+                    null,
+                    this,
+                );
+                card.show_face(card.shape, card.number);
+                card.card.setDepth(HAND_DEPTH + i);
+                this.preview_objects.push(card.card);
+            });
+
+            const avatar = new CardCounterAndAvatar(
+                this.scene,
+                place.x,
+                place.y,
+                cards.length,
+                info.full_name,
+            );
+            this.preview_objects.push(avatar.container);
+        });
+    }
+
+    clear_preview() {
+        for (const obj of this.preview_objects) obj.destroy();
+        this.preview_objects = [];
     }
 
     initialze_game(

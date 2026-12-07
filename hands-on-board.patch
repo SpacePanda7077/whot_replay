@@ -1,0 +1,518 @@
+diff --git a/src/api/odds.client.ts b/src/api/odds.client.ts
+index 0c7ec9d..7d17663 100644
+--- a/src/api/odds.client.ts
++++ b/src/api/odds.client.ts
+@@ -1,3 +1,4 @@
++import type { Hands } from "../game/repaly.data";
+ import { ENDPOINT } from "./glogal-api";
+ 
+ type OddsMap = Record<string, number>; // { orange, blue } or { OB, OO, ... }
+@@ -21,11 +22,13 @@ type Options = {
+     base_url?: string;
+     // Called when a market locks or settles (the stream sends `closed`).
+     on_closed?: (id: string | number) => void;
++    // Called when betting opens on a game and its dealt cards are published.
++    on_preview?: (id: string | number, hands: Hands) => void;
+ };
+ 
+ export function connect_odds(
+     on_change: (odds: OddsState, legs: LegsState) => void,
+-    { base_url = "/api", on_closed }: Options = {},
++    { base_url = "/api", on_closed, on_preview }: Options = {},
+ ) {
+     const state: OddsState = new Map();
+     const legs_state: LegsState = new Map();
+@@ -54,6 +57,12 @@ export function connect_odds(
+         emit();
+     });
+ 
++    // Betting opened: { id, hands }.
++    es.addEventListener("preview", (e) => {
++        const { id, hands } = JSON.parse((e as MessageEvent).data);
++        on_preview?.(id, hands);
++    });
++
+     // Market locked or settled: stop showing live odds for it.
+     es.addEventListener("closed", (e) => {
+         const { id } = JSON.parse((e as MessageEvent).data);
+diff --git a/src/game/components/Card.ts b/src/game/components/Card.ts
+index 42e48ab..b209470 100644
+--- a/src/game/components/Card.ts
++++ b/src/game/components/Card.ts
+@@ -99,7 +99,7 @@ export class Card {
+         this.reveal_chain = undefined;
+     }
+ 
+-    private show_face(shape: string, number: number) {
++    show_face(shape: string, number: number) {
+         this.card_base.clearTint();
+         this.card_shape.setVisible(true);
+         this.card_number_right.setVisible(true).setText(number.toString());
+diff --git a/src/game/components/Card_Counter_anD_Avatar.ts b/src/game/components/Card_Counter_anD_Avatar.ts
+index 196eef8..3137601 100644
+--- a/src/game/components/Card_Counter_anD_Avatar.ts
++++ b/src/game/components/Card_Counter_anD_Avatar.ts
+@@ -3,6 +3,7 @@ import { suit_shapes } from "../repaly.data";
+ 
+ export class CardCounterAndAvatar {
+     scene: Scene;
++    container: Phaser.GameObjects.Container;
+     card_left_text: Phaser.GameObjects.Text;
+     needed_shape: Phaser.GameObjects.Sprite;
+     needed_shape_bg: Phaser.GameObjects.Rectangle;
+@@ -25,6 +26,7 @@ export class CardCounterAndAvatar {
+         player_name: string,
+     ) {
+         const container = this.scene.add.container(x, y);
++        this.container = container;
+         const border = this.scene.add.circle(0, 50, 55, 0x703857);
+         const avatar = this.scene.add
+             .sprite(0, 50, "avatar_1")
+diff --git a/src/game/components/game_org/game.organizer.ts b/src/game/components/game_org/game.organizer.ts
+index 7145344..b5c6f5a 100644
+--- a/src/game/components/game_org/game.organizer.ts
++++ b/src/game/components/game_org/game.organizer.ts
+@@ -2,7 +2,8 @@ import { Scene } from "phaser";
+ 
+ import { Card } from "../Card";
+ import { Player } from "../Player";
+-import { Card_Info, suit_shapes } from "../../repaly.data";
++import { Card_Info, Hands, suit_shapes } from "../../repaly.data";
++import { CardCounterAndAvatar } from "../Card_Counter_anD_Avatar";
+ import { Players } from "../../../store/replay.store";
+ 
+ export type placement = {
+@@ -25,6 +26,9 @@ export class GameOrganizer {
+     // frames after a refresh.
+     instant = false;
+ 
++    // Everything drawn for the betting preview, removed when the game starts.
++    preview_objects: Phaser.GameObjects.Container[] = [];
++
+     constructor(scene: Scene) {
+         this.scene = scene;
+         const width = scene.scale.width;
+@@ -47,6 +51,51 @@ export class GameOrganizer {
+         });
+     }
+ 
++    // Both players holding their cards face up in a fan.
++    show_preview(players: Players, hands: Hands) {
++        this.clear_preview();
++
++        players.forEach((info, playerIndex) => {
++            const place = this.placements[playerIndex];
++            const cards = hands[info.player_index];
++            // +1: bottom player (fan above avatar), -1: top player (below).
++            const side = playerIndex === 0 ? 1 : -1;
++            const centre_y = playerIndex === 0 ? place.y - 80 : place.y + 240;
++
++            cards.forEach((info_card, i) => {
++                const k = i - (cards.length - 1) / 2;
++                const card = new Card(
++                    this.scene,
++                    suit_shapes[info_card.suit],
++                    info_card.number,
++                    place.x + k * 88,
++                    centre_y + side * k * k * 4,
++                    side * k * 6,
++                    playerIndex,
++                    0,
++                    null,
++                    this,
++                );
++                card.show_face(card.shape, card.number);
++                this.preview_objects.push(card.card);
++            });
++
++            const avatar = new CardCounterAndAvatar(
++                this.scene,
++                place.x,
++                place.y,
++                cards.length,
++                info.full_name,
++            );
++            this.preview_objects.push(avatar.container);
++        });
++    }
++
++    clear_preview() {
++        for (const obj of this.preview_objects) obj.destroy();
++        this.preview_objects = [];
++    }
++
+     initialze_game(
+         initial_deck: Card_Info[],
+         players: Players,
+diff --git a/src/game/repaly.data.ts b/src/game/repaly.data.ts
+index d642b89..e84c1f2 100644
+--- a/src/game/repaly.data.ts
++++ b/src/game/repaly.data.ts
+@@ -3,6 +3,9 @@ export interface Card_Info {
+     number: number;
+ }
+ 
++// [orange player, blue player], six cards each.
++export type Hands = [Card_Info[], Card_Info[]];
++
+ export const suit_shapes = [
+     "circle",
+     "triangle",
+diff --git a/src/game/scenes/Game1.ts b/src/game/scenes/Game1.ts
+index 1a5a504..6fc059a 100644
+--- a/src/game/scenes/Game1.ts
++++ b/src/game/scenes/Game1.ts
+@@ -3,7 +3,7 @@ import { EventBus } from "../EventBus";
+ 
+ import { GameOrganizer } from "../components/game_org/game.organizer";
+ import { Players } from "../../store/replay.store";
+-import { Card_Info, suit_shapes } from "../repaly.data";
++import { Card_Info, Hands, suit_shapes } from "../repaly.data";
+ 
+ type Frame = {
+     type: string;
+@@ -126,17 +126,27 @@ export class Game1 extends Scene {
+     }
+ 
+     handle_events() {
++        EventBus.on("preview_hands", this.handle_preview);
+         EventBus.once("game_start", this.handle_game_start);
+         EventBus.on("frame", this.handle_frame_event);
+         EventBus.on("game_end", this.handle_game_end);
+     }
+ 
+     cleanup_events() {
++        EventBus.off("preview_hands", this.handle_preview);
+         EventBus.off("game_start", this.handle_game_start);
+         EventBus.off("frame", this.handle_frame_event);
+         EventBus.off("game_end", this.handle_game_end);
+     }
+ 
++    // Betting is open: show both hands face up until the replay starts.
++    handle_preview = (data: { players: Players; hands: Hands }) => {
++        if (this.ready) return;
++        this.blind_cover.setVisible(false);
++        this.loading_text.setVisible(false);
++        this.organizer.show_preview(data.players, data.hands);
++    };
++
+     handle_game_start = (data: {
+         initial_deck: { suit: number; number: number }[];
+         initial_hands: { suit: number; number: number }[][];
+@@ -145,6 +155,7 @@ export class Game1 extends Scene {
+     }) => {
+         this.hide_winner_screen();
+         this.player_info = data.players;
++        this.organizer.clear_preview();
+         this.blind_cover.setVisible(false);
+         this.loading_text.setVisible(false);
+         this.organizer.initialze_game(
+diff --git a/src/game/scenes/Game2.ts b/src/game/scenes/Game2.ts
+index bfaae71..4dc1ac5 100644
+--- a/src/game/scenes/Game2.ts
++++ b/src/game/scenes/Game2.ts
+@@ -3,7 +3,7 @@ import { EventBus } from "../EventBus";
+ 
+ import { GameOrganizer } from "../components/game_org/game.organizer";
+ import { Players } from "../../store/replay.store";
+-import { Card_Info, suit_shapes } from "../repaly.data";
++import { Card_Info, Hands, suit_shapes } from "../repaly.data";
+ 
+ type Frame = {
+     type: string;
+@@ -126,17 +126,27 @@ export class Game2 extends Scene {
+     }
+ 
+     handle_events() {
++        EventBus.on("preview_hands", this.handle_preview);
+         EventBus.once("game_start", this.handle_game_start);
+         EventBus.on("frame", this.handle_frame_event);
+         EventBus.on("game_end", this.handle_game_end);
+     }
+ 
+     cleanup_events() {
++        EventBus.off("preview_hands", this.handle_preview);
+         EventBus.off("game_start", this.handle_game_start);
+         EventBus.off("frame", this.handle_frame_event);
+         EventBus.off("game_end", this.handle_game_end);
+     }
+ 
++    // Betting is open: show both hands face up until the replay starts.
++    handle_preview = (data: { players: Players; hands: Hands }) => {
++        if (this.ready) return;
++        this.blind_cover.setVisible(false);
++        this.loading_text.setVisible(false);
++        this.organizer.show_preview(data.players, data.hands);
++    };
++
+     handle_game_start = (data: {
+         initial_deck: { suit: number; number: number }[];
+         initial_hands: { suit: number; number: number }[][];
+@@ -145,6 +155,7 @@ export class Game2 extends Scene {
+     }) => {
+         this.hide_winner_screen();
+         this.player_info = data.players;
++        this.organizer.clear_preview();
+         this.blind_cover.setVisible(false);
+         this.loading_text.setVisible(false);
+         this.organizer.initialze_game(
+diff --git a/src/game/scenes/Game3.ts b/src/game/scenes/Game3.ts
+index c22c582..009dbb3 100644
+--- a/src/game/scenes/Game3.ts
++++ b/src/game/scenes/Game3.ts
+@@ -3,7 +3,7 @@ import { EventBus } from "../EventBus";
+ 
+ import { GameOrganizer } from "../components/game_org/game.organizer";
+ import { Players } from "../../store/replay.store";
+-import { Card_Info, suit_shapes } from "../repaly.data";
++import { Card_Info, Hands, suit_shapes } from "../repaly.data";
+ 
+ type Frame = {
+     type: string;
+@@ -126,17 +126,27 @@ export class Game3 extends Scene {
+     }
+ 
+     handle_events() {
++        EventBus.on("preview_hands", this.handle_preview);
+         EventBus.once("game_start", this.handle_game_start);
+         EventBus.on("frame", this.handle_frame_event);
+         EventBus.on("game_end", this.handle_game_end);
+     }
+ 
+     cleanup_events() {
++        EventBus.off("preview_hands", this.handle_preview);
+         EventBus.off("game_start", this.handle_game_start);
+         EventBus.off("frame", this.handle_frame_event);
+         EventBus.off("game_end", this.handle_game_end);
+     }
+ 
++    // Betting is open: show both hands face up until the replay starts.
++    handle_preview = (data: { players: Players; hands: Hands }) => {
++        if (this.ready) return;
++        this.blind_cover.setVisible(false);
++        this.loading_text.setVisible(false);
++        this.organizer.show_preview(data.players, data.hands);
++    };
++
+     handle_game_start = (data: {
+         initial_deck: { suit: number; number: number }[];
+         initial_hands: { suit: number; number: number }[][];
+@@ -145,6 +155,7 @@ export class Game3 extends Scene {
+     }) => {
+         this.hide_winner_screen();
+         this.player_info = data.players;
++        this.organizer.clear_preview();
+         this.blind_cover.setVisible(false);
+         this.loading_text.setVisible(false);
+         this.organizer.initialze_game(
+diff --git a/src/hooks/useOdds.ts b/src/hooks/useOdds.ts
+index ff0dc60..ec84122 100644
+--- a/src/hooks/useOdds.ts
++++ b/src/hooks/useOdds.ts
+@@ -6,6 +6,7 @@ import {
+     OddsState,
+ } from "../api/odds.client";
+ import { useHistoryStore } from "../store/history";
++import { useReplayStore } from "../store/replay.store";
+ 
+ type OddsMap = Record<string, number>;
+ 
+@@ -49,7 +50,15 @@ function subscribe(callback: () => void) {
+                 known_legs = new Map([...known_legs, ...next_legs]);
+                 listeners.forEach((l) => l());
+             },
+-            { on_closed: handle_closed },
++            {
++                on_closed: handle_closed,
++                on_preview: (id, hands) => {
++                    const { attachHands, syncLiveReplays } =
++                        useReplayStore.getState();
++                    attachHands(String(id), hands);
++                    syncLiveReplays();
++                },
++            },
+         );
+     }
+ 
+@@ -80,6 +89,11 @@ export function useGameOdds(id: string | number) {
+     return useSyncExternalStore(subscribe, () => lookup(known, id));
+ }
+ 
++// Keeps the stream open (for `preview` events) without reading any odds.
++export function useOddsStream() {
++    useSyncExternalStore(subscribe, () => null);
++}
++
+ // Odds for every market we have seen. Use with get_odds(map, id).
+ export function useAllOdds() {
+     return useSyncExternalStore(subscribe, () => known);
+diff --git a/src/pages/home/Home.tsx b/src/pages/home/Home.tsx
+index 54904e3..439a85f 100644
+--- a/src/pages/home/Home.tsx
++++ b/src/pages/home/Home.tsx
+@@ -5,6 +5,7 @@ import Matches from "./Matches";
+ import { useReplayStore } from "../../store/replay.store";
+ import { streamGame } from "../../api/games-api";
+ import { useLiveSlots } from "../../hooks/useLiveSlots";
++import { useOddsStream } from "../../hooks/useOdds";
+ 
+ import { motion } from "motion/react";
+ import { IoIosArrowBack, IoIosArrowForward } from "react-icons/io";
+@@ -43,6 +44,8 @@ export default function Home() {
+ 
+     // Keeps the 3 slots filled and swaps ended games for other locked ones.
+     useLiveSlots();
++    // Needed for the `preview` event that carries the dealt cards.
++    useOddsStream();
+ 
+     // The store outlives this page, but the Phaser game is rebuilt every
+     // time Home mounts and Boot always starts Game1. Reset the selection
+@@ -56,6 +59,7 @@ export default function Home() {
+ 
+     const currentGame = liveReplay?.[watchIndex];
+     const game_id = currentGame?.id;
++    const hands = useReplayStore((s) => (game_id ? s.hands[game_id] : undefined));
+ 
+     // Shows refund modal as soon as the game starts if the bet is already
+     // refunded (so the player doesn't watch a lopsided game thinking they
+@@ -101,6 +105,13 @@ export default function Home() {
+         return streamGame(game_id);
+     }, [game_id, active, run?.n]);
+ 
++    // Show the dealt cards in the players' hands while waiting for the replay
++    // to start. The scene ignores this once the game is under way.
++    useEffect(() => {
++        if (!active || !hands || !currentGame) return;
++        EventBus.emit("preview_hands", { players: currentGame.players, hands });
++    }, [game_id, active, run?.n, hands]);
++
+     // The watched slot got a different game (the old one ended and was
+     // replaced): restart the same scene so it starts from a clean board.
+     // Tab switches change watchIndex and are handled by handleSetwatchIndex.
+diff --git a/src/pages/home/LiveMatchTopInfo.tsx b/src/pages/home/LiveMatchTopInfo.tsx
+index 8d4f237..727ee2b 100644
+--- a/src/pages/home/LiveMatchTopInfo.tsx
++++ b/src/pages/home/LiveMatchTopInfo.tsx
+@@ -22,7 +22,14 @@ export default function LiveMatchTopInfo({ id, status, ended }: Prop) {
+                             }}
+                             className="flex gap-2 items-center w-fit py-1 px-2 rounded-lg font-bold"
+                         >
+-                            <p>{ended ? "Ended" : "Currently Playing"}</p>
++                            <p>
++                                {ended
++                                    ? "Ended"
++                                    : status === "open" ||
++                                        status === "scheduled"
++                                      ? "Betting Open"
++                                      : "Currently Playing"}
++                            </p>
+                         </div>
+                         <p className="text-white/70">#{id}</p>
+                     </div>
+diff --git a/src/store/replay.store.ts b/src/store/replay.store.ts
+index bc4050b..6fa2977 100644
+--- a/src/store/replay.store.ts
++++ b/src/store/replay.store.ts
+@@ -1,4 +1,5 @@
+ import { create } from "zustand";
++import type { Hands } from "../game/repaly.data";
+ 
+ export type Players = [
+     {
+@@ -26,6 +27,8 @@ export type replay = {
+     ends_at: string;
+     players: Players;
+     ended: boolean;
++    // Only sent once betting is open; absent while scheduled.
++    hands?: Hands;
+ };
+ 
+ export type accumulator = {
+@@ -47,12 +50,16 @@ type replays = {
+     // Games whose stream finished (SSE "end"). Authoritative, never reused.
+     ended: Record<string, true>;
+     setLiveReplay: (replay: replay[]) => void;
++    // Dealt cards by game id, from /api/games or the `preview` event. Kept
++    // apart from the list so a refetch cannot wipe them.
++    hands: Record<string, Hands>;
++    attachHands: (game_id: string, hands: Hands) => void;
+     accumulator: accumulator[];
+     setReplays: (replays: replay[]) => void;
+     setAccumulator: (accumulator: accumulator[]) => void;
+     setWatchIndex: (index: number) => void;
+     markEnded: (game_id: string) => void;
+-    // Replace every ended live game with another locked game (same slot),
++    // Replace every ended live game with a locked or open game (same slot),
+     // and fill empty slots. Safe to call as often as you like.
+     syncLiveReplays: () => void;
+ };
+@@ -79,7 +86,15 @@ export const useReplayStore = create<replays>((set, get) => ({
+     accumulator: [],
+     setAccumulator: (accumulator) => set({ accumulator }),
+     setLiveReplay: (replay) => set({ live_replay: replay }),
+-    setReplays: (replays) => set({ replays }),
++    setReplays: (replays) =>
++        set((s) => {
++            const hands = { ...s.hands };
++            for (const r of replays) if (r.hands) hands[r.id] = r.hands;
++            return { replays, hands };
++        }),
++    hands: {},
++    attachHands: (game_id, hands) =>
++        set((s) => ({ hands: { ...s.hands, [game_id]: hands } })),
+     setWatchIndex: (index) => set({ watchIndex: index }),
+ 
+     markEnded: (game_id) =>
+@@ -88,23 +103,31 @@ export const useReplayStore = create<replays>((set, get) => ({
+         ),
+ 
+     syncLiveReplays: () => {
+-        const { live_replay, replays, ended } = get();
++        const { live_replay, replays, ended, hands } = get();
+ 
+         const is_ended = (r: replay) => !!ended[r.id] || ended_by_time(r);
+         const latest = new Map(replays.map((r) => [r.id, r]));
+         const in_use = new Set(live_replay.map((r) => r.id));
+ 
+-        // Replacement candidates: locked, not over, not already in a slot.
+-        // Soonest start first.
++        // Betting is open (the preview can arrive before the list says so).
++        const is_open = (r: replay) =>
++            r.status === "open" || (r.status === "scheduled" && !!hands[r.id]);
++
++        // Replacement candidates: locked or open, not over, not already in a
++        // slot. Games being played come first, then soonest start.
+         const pool = replays
+             .filter(
+                 (r) =>
+-                    r.status === "locked" && !is_ended(r) && !in_use.has(r.id),
++                    (r.status === "locked" || is_open(r)) &&
++                    !is_ended(r) &&
++                    !in_use.has(r.id),
+             )
+             .sort(
+                 (a, b) =>
++                    Number(b.status === "locked") -
++                        Number(a.status === "locked") ||
+                     (Date.parse(a.starts_at) || 0) -
+-                    (Date.parse(b.starts_at) || 0),
++                        (Date.parse(b.starts_at) || 0),
+             );
+ 
+         const next = [...live_replay];
+@@ -120,7 +143,14 @@ export const useReplayStore = create<replays>((set, get) => ({
+                 const over = fresh
+                     ? is_ended(fresh)
+                     : !!ended[current.id] || replays.length > 0;
+-                if (!over) continue;
++                if (!over) {
++                    // Keep the slot's status current (open -> locked).
++                    if (fresh && fresh.status !== current.status) {
++                        next[i] = { ...current, status: fresh.status };
++                        changed = true;
++                    }
++                    continue;
++                }
+             }
+ 
+             const replacement = pool.shift();

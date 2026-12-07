@@ -1,6 +1,11 @@
-import { Scene, Math as PhaserMath } from "phaser";
+import { Scene } from "phaser";
 import { Card } from "./Card";
-import { GameOrganizer, placement } from "./game_org/game.organizer";
+import {
+    fan_position,
+    GameOrganizer,
+    HAND_DEPTH,
+    placement,
+} from "./game_org/game.organizer";
 import { Card_Info, suit_shapes } from "../repaly.data";
 import { CardCounterAndAvatar } from "./Card_Counter_anD_Avatar";
 
@@ -33,13 +38,12 @@ export class Player {
         );
     }
     initialize(card_info: Card_Info[]) {
-        card_info.forEach((cardd, cardIndex) => {
-            const card = cardd;
+        card_info.forEach((card, cardIndex) => {
             this.arrange_decks(
                 this.player_index,
                 card,
                 cardIndex,
-                this.cards.length,
+                card_info.length,
             );
         });
     }
@@ -50,9 +54,8 @@ export class Player {
         cardIndex: number,
         totalCards: number,
     ) {
-        const position = this.placement;
-        const { x, y, rot } = this.compute_fan_position(
-            playerIndex,
+        const { x, y, rot } = fan_position(
+            this.placement,
             cardIndex,
             totalCards,
         );
@@ -65,12 +68,26 @@ export class Player {
             y,
             rot,
             playerIndex,
-            position.play_rot,
+            this.placement.play_rot,
             this,
             this.game_organizer,
         );
+        card.show_face(card.shape, card.number);
+        card.card.setDepth(HAND_DEPTH + cardIndex);
 
         this.cards.push(card);
+    }
+
+    // Removes and returns the held card that is being played, so the right
+    // one leaves the hand. Falls back to the first card if none matches.
+    take_card(info: Card_Info) {
+        const found = this.cards.findIndex(
+            (c) =>
+                c.shape === suit_shapes[info.suit] && c.number === info.number,
+        );
+        const [card] = this.cards.splice(Math.max(found, 0), 1);
+        this.refresh_hand(this.player_index);
+        return card;
     }
 
     add_card_to_hand(playerIndex: number, card: Card) {
@@ -81,35 +98,13 @@ export class Player {
 
     refresh_hand(playerIndex: number) {
         this.cards.forEach((card, cardIndex) => {
-            const { x, y, rot } = this.compute_fan_position(
-                playerIndex,
+            const { x, y, rot } = fan_position(
+                this.placement,
                 cardIndex,
                 this.cards.length,
             );
+            card.card.setDepth(HAND_DEPTH + cardIndex);
             card.move_to(x, y, rot, playerIndex);
         });
     }
-
-    compute_fan_position(
-        playerIndex: number,
-        cardIndex: number,
-        totalCards: number,
-    ) {
-        const position = this.placement;
-
-        const spread = 50;
-        const radius = 80;
-
-        const start = -spread / 2;
-        const step = totalCards > 1 ? spread / (totalCards - 1) : 0;
-        const offset = start + step * cardIndex;
-        const angle = PhaserMath.DegToRad(offset);
-
-        let x = position.x;
-        let y = position.y;
-        const rot = position.rot;
-
-        return { x, y, rot };
-    }
 }
-

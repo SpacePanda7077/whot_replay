@@ -1,0 +1,342 @@
+diff --git a/src/game/components/Card.ts b/src/game/components/Card.ts
+index b209470..3874066 100644
+--- a/src/game/components/Card.ts
++++ b/src/game/components/Card.ts
+@@ -100,12 +100,17 @@ export class Card {
+     }
+ 
+     show_face(shape: string, number: number) {
++        this.shape = shape;
++        this.number = number;
+         this.card_base.clearTint();
+         this.card_shape.setVisible(true);
+         this.card_number_right.setVisible(true).setText(number.toString());
+         this.card_number_left.setVisible(true).setText(number.toString());
+         this.card_logo.setVisible(false);
+         this.card_shape.setTexture(shape);
++        // The whot image has its own colours; the others are white.
++        if (shape === "whot") this.card_shape.clearTint();
++        else this.card_shape.setTint(0x873b61);
+     }
+ 
+     private finish_reveal(pos_id: number) {
+@@ -121,13 +126,13 @@ export class Card {
+         const height = this.scene.scale.height;
+         const posX = PhaserMath.Between(width / 2 - 20, width / 2 + 20);
+         const posY = PhaserMath.Between(height / 2 - 20, height / 2 + 20);
+-        const isSpecialCard = special_cards.includes(this.number);
++        const isSpecialCard = special_cards.includes(number);
+ 
+         // Catch-up mode: jump straight to the final state, no animation.
+         if (this.game_organizer.instant) {
+             this.card.setDepth(z);
+             this.show_face(shape, number);
+-            this.card.setPosition(posX, posY).setScale(1);
++            this.card.setPosition(posX, posY).setAngle(0).setScale(1);
+             this.finish_reveal(pos_id);
+             return;
+         }
+@@ -141,6 +146,7 @@ export class Card {
+                 {
+                     y: posY,
+                     x: posX,
++                    angle: 0,
+                     duration: isSpecialCard ? 400 : 250,
+                     ease: "Expo.easeOut",
+                     onStart: () => {
+diff --git a/src/game/components/Player.ts b/src/game/components/Player.ts
+index 7e8f7af..49598ac 100644
+--- a/src/game/components/Player.ts
++++ b/src/game/components/Player.ts
+@@ -1,6 +1,11 @@
+-import { Scene, Math as PhaserMath } from "phaser";
++import { Scene } from "phaser";
+ import { Card } from "./Card";
+-import { GameOrganizer, placement } from "./game_org/game.organizer";
++import {
++    fan_position,
++    GameOrganizer,
++    HAND_DEPTH,
++    placement,
++} from "./game_org/game.organizer";
+ import { Card_Info, suit_shapes } from "../repaly.data";
+ import { CardCounterAndAvatar } from "./Card_Counter_anD_Avatar";
+ 
+@@ -33,13 +38,12 @@ export class Player {
+         );
+     }
+     initialize(card_info: Card_Info[]) {
+-        card_info.forEach((cardd, cardIndex) => {
+-            const card = cardd;
++        card_info.forEach((card, cardIndex) => {
+             this.arrange_decks(
+                 this.player_index,
+                 card,
+                 cardIndex,
+-                this.cards.length,
++                card_info.length,
+             );
+         });
+     }
+@@ -50,9 +54,8 @@ export class Player {
+         cardIndex: number,
+         totalCards: number,
+     ) {
+-        const position = this.placement;
+-        const { x, y, rot } = this.compute_fan_position(
+-            playerIndex,
++        const { x, y, rot } = fan_position(
++            this.placement,
+             cardIndex,
+             totalCards,
+         );
+@@ -65,14 +68,28 @@ export class Player {
+             y,
+             rot,
+             playerIndex,
+-            position.play_rot,
++            this.placement.play_rot,
+             this,
+             this.game_organizer,
+         );
++        card.show_face(card.shape, card.number);
++        card.card.setDepth(HAND_DEPTH + cardIndex);
+ 
+         this.cards.push(card);
+     }
+ 
++    // Removes and returns the held card that is being played, so the right
++    // one leaves the hand. Falls back to the first card if none matches.
++    take_card(info: Card_Info) {
++        const found = this.cards.findIndex(
++            (c) =>
++                c.shape === suit_shapes[info.suit] && c.number === info.number,
++        );
++        const [card] = this.cards.splice(Math.max(found, 0), 1);
++        this.refresh_hand(this.player_index);
++        return card;
++    }
++
+     add_card_to_hand(playerIndex: number, card: Card) {
+         this.cards.push(card);
+         this.refresh_hand(playerIndex);
+@@ -81,35 +98,13 @@ export class Player {
+ 
+     refresh_hand(playerIndex: number) {
+         this.cards.forEach((card, cardIndex) => {
+-            const { x, y, rot } = this.compute_fan_position(
+-                playerIndex,
++            const { x, y, rot } = fan_position(
++                this.placement,
+                 cardIndex,
+                 this.cards.length,
+             );
++            card.card.setDepth(HAND_DEPTH + cardIndex);
+             card.move_to(x, y, rot, playerIndex);
+         });
+     }
+-
+-    compute_fan_position(
+-        playerIndex: number,
+-        cardIndex: number,
+-        totalCards: number,
+-    ) {
+-        const position = this.placement;
+-
+-        const spread = 50;
+-        const radius = 80;
+-
+-        const start = -spread / 2;
+-        const step = totalCards > 1 ? spread / (totalCards - 1) : 0;
+-        const offset = start + step * cardIndex;
+-        const angle = PhaserMath.DegToRad(offset);
+-
+-        let x = position.x;
+-        let y = position.y;
+-        const rot = position.rot;
+-
+-        return { x, y, rot };
+-    }
+ }
+-
+diff --git a/src/game/components/game_org/game.organizer.ts b/src/game/components/game_org/game.organizer.ts
+index b5c6f5a..9c8c7a8 100644
+--- a/src/game/components/game_org/game.organizer.ts
++++ b/src/game/components/game_org/game.organizer.ts
+@@ -11,8 +11,35 @@ export type placement = {
+     y: number;
+     rot: number;
+     play_rot: number;
++    // Centre of the fan of cards this player holds.
++    hand_x: number;
++    hand_y: number;
++    // +1: fan arches upwards (bottom player), -1: downwards (top player).
++    side: number;
+ };
+ 
++// Depth of held cards, so each one overlaps the card to its left.
++export const HAND_DEPTH = 1000;
++const CARD_SPACING = 88;
++const MAX_FAN_WIDTH = 440; // big hands squeeze together to stay in this
++
++// Where card `index` of `total` sits in a player's hand.
++export function fan_position(place: placement, index: number, total: number) {
++    const half = (total - 1) / 2;
++    const k = index - half;
++    const t = half > 0 ? k / half : 0; // -1 (left edge) .. 1 (right edge)
++    const spacing =
++        total > 1
++            ? Math.min(CARD_SPACING, MAX_FAN_WIDTH / (total - 1))
++            : 0;
++
++    return {
++        x: place.hand_x + k * spacing,
++        y: place.hand_y + place.side * t * t * 25,
++        rot: place.side * t * 15,
++    };
++}
++
+ export class GameOrganizer {
+     initial_deck: Card[] = [];
+     scene: Scene;
+@@ -34,9 +61,29 @@ export class GameOrganizer {
+         const width = scene.scale.width;
+         const height = scene.scale.height;
+ 
++        // The fans sit above and below the play pile, so each avatar goes
++        // off to one side of its own cards.
+         this.placements = [
+-            { x: width / 2 + 100, y: height - 100, rot: 0, play_rot: 60 }, // 0: bottom
+-            { x: width / 2 - 100, y: 100, rot: 0, play_rot: 40 }, // 1: top
++            // 0: bottom
++            {
++                x: width + 16,
++                y: height - 148,
++                rot: 0,
++                play_rot: 60,
++                hand_x: width / 2,
++                hand_y: height - 120,
++                side: 1,
++            },
++            // 1: top
++            {
++                x: 130,
++                y: 70,
++                rot: 0,
++                play_rot: 40,
++                hand_x: width / 2,
++                hand_y: 120,
++                side: -1,
++            },
+         ];
+ 
+         this.turn_circle = this.scene.add
+@@ -58,25 +105,23 @@ export class GameOrganizer {
+         players.forEach((info, playerIndex) => {
+             const place = this.placements[playerIndex];
+             const cards = hands[info.player_index];
+-            // +1: bottom player (fan above avatar), -1: top player (below).
+-            const side = playerIndex === 0 ? 1 : -1;
+-            const centre_y = playerIndex === 0 ? place.y - 80 : place.y + 240;
+ 
+             cards.forEach((info_card, i) => {
+-                const k = i - (cards.length - 1) / 2;
++                const { x, y, rot } = fan_position(place, i, cards.length);
+                 const card = new Card(
+                     this.scene,
+                     suit_shapes[info_card.suit],
+                     info_card.number,
+-                    place.x + k * 88,
+-                    centre_y + side * k * k * 4,
+-                    side * k * 6,
++                    x,
++                    y,
++                    rot,
+                     playerIndex,
+                     0,
+                     null,
+                     this,
+                 );
+                 card.show_face(card.shape, card.number);
++                card.card.setDepth(HAND_DEPTH + i);
+                 this.preview_objects.push(card.card);
+             });
+ 
+diff --git a/src/game/scenes/Game1.ts b/src/game/scenes/Game1.ts
+index 6fc059a..3746e24 100644
+--- a/src/game/scenes/Game1.ts
++++ b/src/game/scenes/Game1.ts
+@@ -430,7 +430,7 @@ export class Game1 extends Scene {
+                 for (const p of this.organizer.players) {
+                     p.avatar.deSelect_Suit();
+                 }
+-                const playing_card = player.cards.shift();
++                const playing_card = player.take_card(card_info);
+                 if (playing_card) {
+                     playing_card.reveal(
+                         data.seq,
+@@ -454,6 +454,12 @@ export class Game1 extends Scene {
+                 for (let i = 0; i < data.payload.cards.length; i++) {
+                     const playing_card = decks.shift();
+                     if (playing_card) {
++                        // Turn it face up as the card that was really picked.
++                        const info = data.payload.cards[i];
++                        playing_card.show_face(
++                            suit_shapes[info.suit],
++                            info.number,
++                        );
+                         playing_card.take_market(data.seq, p_index);
+                     } else {
+                         console.log("Cant Find Card In Market");
+diff --git a/src/game/scenes/Game2.ts b/src/game/scenes/Game2.ts
+index 4dc1ac5..bc1f029 100644
+--- a/src/game/scenes/Game2.ts
++++ b/src/game/scenes/Game2.ts
+@@ -430,7 +430,7 @@ export class Game2 extends Scene {
+                 for (const p of this.organizer.players) {
+                     p.avatar.deSelect_Suit();
+                 }
+-                const playing_card = player.cards.shift();
++                const playing_card = player.take_card(card_info);
+                 if (playing_card) {
+                     playing_card.reveal(
+                         data.seq,
+@@ -454,6 +454,12 @@ export class Game2 extends Scene {
+                 for (let i = 0; i < data.payload.cards.length; i++) {
+                     const playing_card = decks.shift();
+                     if (playing_card) {
++                        // Turn it face up as the card that was really picked.
++                        const info = data.payload.cards[i];
++                        playing_card.show_face(
++                            suit_shapes[info.suit],
++                            info.number,
++                        );
+                         playing_card.take_market(data.seq, p_index);
+                     } else {
+                         console.log("Cant Find Card In Market");
+diff --git a/src/game/scenes/Game3.ts b/src/game/scenes/Game3.ts
+index 009dbb3..c939678 100644
+--- a/src/game/scenes/Game3.ts
++++ b/src/game/scenes/Game3.ts
+@@ -430,7 +430,7 @@ export class Game3 extends Scene {
+                 for (const p of this.organizer.players) {
+                     p.avatar.deSelect_Suit();
+                 }
+-                const playing_card = player.cards.shift();
++                const playing_card = player.take_card(card_info);
+                 if (playing_card) {
+                     playing_card.reveal(
+                         data.seq,
+@@ -454,6 +454,12 @@ export class Game3 extends Scene {
+                 for (let i = 0; i < data.payload.cards.length; i++) {
+                     const playing_card = decks.shift();
+                     if (playing_card) {
++                        // Turn it face up as the card that was really picked.
++                        const info = data.payload.cards[i];
++                        playing_card.show_face(
++                            suit_shapes[info.suit],
++                            info.number,
++                        );
+                         playing_card.take_market(data.seq, p_index);
+                     } else {
+                         console.log("Cant Find Card In Market");

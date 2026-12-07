@@ -99,13 +99,18 @@ export class Card {
         this.reveal_chain = undefined;
     }
 
-    private show_face(shape: string, number: number) {
+    show_face(shape: string, number: number) {
+        this.shape = shape;
+        this.number = number;
         this.card_base.clearTint();
         this.card_shape.setVisible(true);
         this.card_number_right.setVisible(true).setText(number.toString());
         this.card_number_left.setVisible(true).setText(number.toString());
         this.card_logo.setVisible(false);
         this.card_shape.setTexture(shape);
+        // The whot image has its own colours; the others are white.
+        if (shape === "whot") this.card_shape.clearTint();
+        else this.card_shape.setTint(0x873b61);
     }
 
     private finish_reveal(pos_id: number) {
@@ -121,13 +126,13 @@ export class Card {
         const height = this.scene.scale.height;
         const posX = PhaserMath.Between(width / 2 - 20, width / 2 + 20);
         const posY = PhaserMath.Between(height / 2 - 20, height / 2 + 20);
-        const isSpecialCard = special_cards.includes(this.number);
+        const isSpecialCard = special_cards.includes(number);
 
         // Catch-up mode: jump straight to the final state, no animation.
         if (this.game_organizer.instant) {
             this.card.setDepth(z);
             this.show_face(shape, number);
-            this.card.setPosition(posX, posY).setScale(1);
+            this.card.setPosition(posX, posY).setAngle(0).setScale(1);
             this.finish_reveal(pos_id);
             return;
         }
@@ -141,6 +146,7 @@ export class Card {
                 {
                     y: posY,
                     x: posX,
+                    angle: 0,
                     duration: isSpecialCard ? 400 : 250,
                     ease: "Expo.easeOut",
                     onStart: () => {

@@ -1,2 +1,1 @@
-export const ENDPOINT = "https://whotreplay.92.205.183.108.sslip.io";
-
+export const ENDPOINT = "https://simplywhot.com/replay";

@@ -5,6 +5,7 @@ import Matches from "./Matches";
 import { useReplayStore } from "../../store/replay.store";
 import { streamGame } from "../../api/games-api";
 import { useLiveSlots } from "../../hooks/useLiveSlots";
+import { useOddsStream } from "../../hooks/useOdds";
 
 import { motion } from "motion/react";
 import { IoIosArrowBack, IoIosArrowForward } from "react-icons/io";
@@ -43,6 +44,8 @@ export default function Home() {
 
     // Keeps the 3 slots filled and swaps ended games for other locked ones.
     useLiveSlots();
+    // Needed for the `preview` event that carries the dealt cards.
+    useOddsStream();
 
     // The store outlives this page, but the Phaser game is rebuilt every
     // time Home mounts and Boot always starts Game1. Reset the selection
@@ -56,6 +59,7 @@ export default function Home() {
 
     const currentGame = liveReplay?.[watchIndex];
     const game_id = currentGame?.id;
+    const hands = useReplayStore((s) => (game_id ? s.hands[game_id] : undefined));
 
     // Shows refund modal as soon as the game starts if the bet is already
     // refunded (so the player doesn't watch a lopsided game thinking they
@@ -100,6 +104,13 @@ export default function Home() {
         setRun((r) => (r && r.game_id === undefined ? { ...r, game_id } : r));
         return streamGame(game_id);
     }, [game_id, active, run?.n]);
+
+    // Show the dealt cards in the players' hands while waiting for the replay
+    // to start. The scene ignores this once the game is under way.
+    useEffect(() => {
+        if (!active || !hands || !currentGame) return;
+        EventBus.emit("preview_hands", { players: currentGame.players, hands });
+    }, [game_id, active, run?.n, hands]);
 
     // The watched slot got a different game (the old one ended and was
     // replaced): restart the same scene so it starts from a clean board.

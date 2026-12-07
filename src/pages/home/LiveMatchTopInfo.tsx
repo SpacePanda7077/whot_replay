@@ -22,7 +22,14 @@ export default function LiveMatchTopInfo({ id, status, ended }: Prop) {
                             }}
                             className="flex gap-2 items-center w-fit py-1 px-2 rounded-lg font-bold"
                         >
-                            <p>{ended ? "Ended" : "Currently Playing"}</p>
+                            <p>
+                                {ended
+                                    ? "Ended"
+                                    : status === "open" ||
+                                        status === "scheduled"
+                                      ? "Betting Open"
+                                      : "Currently Playing"}
+                            </p>
                         </div>
                         <p className="text-white/70">#{id}</p>
                     </div>

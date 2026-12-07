@@ -6,6 +6,7 @@ import {
     OddsState,
 } from "../api/odds.client";
 import { useHistoryStore } from "../store/history";
+import { useReplayStore } from "../store/replay.store";
 
 type OddsMap = Record<string, number>;
 
@@ -49,7 +50,15 @@ function subscribe(callback: () => void) {
                 known_legs = new Map([...known_legs, ...next_legs]);
                 listeners.forEach((l) => l());
             },
-            { on_closed: handle_closed },
+            {
+                on_closed: handle_closed,
+                on_preview: (id, hands) => {
+                    const { attachHands, syncLiveReplays } =
+                        useReplayStore.getState();
+                    attachHands(String(id), hands);
+                    syncLiveReplays();
+                },
+            },
         );
     }
 
@@ -78,6 +87,11 @@ export function get_odds(
 // Odds for one market: { orange, blue } (or combo keys for accumulators).
 export function useGameOdds(id: string | number) {
     return useSyncExternalStore(subscribe, () => lookup(known, id));
+}
+
+// Keeps the stream open (for `preview` events) without reading any odds.
+export function useOddsStream() {
+    useSyncExternalStore(subscribe, () => null);
 }
 
 // Odds for every market we have seen. Use with get_odds(map, id).

@@ -1,3 +1,4 @@
+import type { Hands } from "../game/repaly.data";
 import { ENDPOINT } from "./glogal-api";
 
 type OddsMap = Record<string, number>; // { orange, blue } or { OB, OO, ... }
@@ -21,11 +22,13 @@ type Options = {
     base_url?: string;
     // Called when a market locks or settles (the stream sends `closed`).
     on_closed?: (id: string | number) => void;
+    // Called when betting opens on a game and its dealt cards are published.
+    on_preview?: (id: string | number, hands: Hands) => void;
 };
 
 export function connect_odds(
     on_change: (odds: OddsState, legs: LegsState) => void,
-    { base_url = "/api", on_closed }: Options = {},
+    { base_url = "/api", on_closed, on_preview }: Options = {},
 ) {
     const state: OddsState = new Map();
     const legs_state: LegsState = new Map();
@@ -52,6 +55,12 @@ export function connect_odds(
     es.addEventListener("odds", (e) => {
         put(JSON.parse((e as MessageEvent).data));
         emit();
+    });
+
+    // Betting opened: { id, hands }.
+    es.addEventListener("preview", (e) => {
+        const { id, hands } = JSON.parse((e as MessageEvent).data);
+        on_preview?.(id, hands);
     });
 
     // Market locked or settled: stop showing live odds for it.

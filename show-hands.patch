@@ -1,0 +1,261 @@
+diff --git a/src/api/odds.client.ts b/src/api/odds.client.ts
+index 0c7ec9d..7d17663 100644
+--- a/src/api/odds.client.ts
++++ b/src/api/odds.client.ts
+@@ -1,3 +1,4 @@
++import type { Hands } from "../game/repaly.data";
+ import { ENDPOINT } from "./glogal-api";
+ 
+ type OddsMap = Record<string, number>; // { orange, blue } or { OB, OO, ... }
+@@ -21,11 +22,13 @@ type Options = {
+     base_url?: string;
+     // Called when a market locks or settles (the stream sends `closed`).
+     on_closed?: (id: string | number) => void;
++    // Called when betting opens on a game and its dealt cards are published.
++    on_preview?: (id: string | number, hands: Hands) => void;
+ };
+ 
+ export function connect_odds(
+     on_change: (odds: OddsState, legs: LegsState) => void,
+-    { base_url = "/api", on_closed }: Options = {},
++    { base_url = "/api", on_closed, on_preview }: Options = {},
+ ) {
+     const state: OddsState = new Map();
+     const legs_state: LegsState = new Map();
+@@ -54,6 +57,12 @@ export function connect_odds(
+         emit();
+     });
+ 
++    // Betting opened: { id, hands }.
++    es.addEventListener("preview", (e) => {
++        const { id, hands } = JSON.parse((e as MessageEvent).data);
++        on_preview?.(id, hands);
++    });
++
+     // Market locked or settled: stop showing live odds for it.
+     es.addEventListener("closed", (e) => {
+         const { id } = JSON.parse((e as MessageEvent).data);
+diff --git a/src/game/repaly.data.ts b/src/game/repaly.data.ts
+index d642b89..e84c1f2 100644
+--- a/src/game/repaly.data.ts
++++ b/src/game/repaly.data.ts
+@@ -3,6 +3,9 @@ export interface Card_Info {
+     number: number;
+ }
+ 
++// [orange player, blue player], six cards each.
++export type Hands = [Card_Info[], Card_Info[]];
++
+ export const suit_shapes = [
+     "circle",
+     "triangle",
+diff --git a/src/hooks/useOdds.ts b/src/hooks/useOdds.ts
+index ff0dc60..0cafa44 100644
+--- a/src/hooks/useOdds.ts
++++ b/src/hooks/useOdds.ts
+@@ -6,6 +6,7 @@ import {
+     OddsState,
+ } from "../api/odds.client";
+ import { useHistoryStore } from "../store/history";
++import type { Hands } from "../game/repaly.data";
+ 
+ type OddsMap = Record<string, number>;
+ 
+@@ -16,6 +17,9 @@ let live: OddsState = new Map();
+ let known: OddsState = new Map();
+ // Same for the per-leg 80/20 split of accumulators.
+ let known_legs: LegsState = new Map();
++// Dealt cards pushed by `preview`, keyed by String(game id). Kept apart from
++// the games list so a refetch of /api/games cannot wipe them.
++const previews = new Map<string, Hands>();
+ let stop: (() => void) | null = null;
+ const listeners = new Set<() => void>();
+ 
+@@ -49,7 +53,13 @@ function subscribe(callback: () => void) {
+                 known_legs = new Map([...known_legs, ...next_legs]);
+                 listeners.forEach((l) => l());
+             },
+-            { on_closed: handle_closed },
++            {
++                on_closed: handle_closed,
++                on_preview: (id, hands) => {
++                    previews.set(String(id), hands);
++                    listeners.forEach((l) => l());
++                },
++            },
+         );
+     }
+ 
+@@ -80,6 +90,11 @@ export function useGameOdds(id: string | number) {
+     return useSyncExternalStore(subscribe, () => lookup(known, id));
+ }
+ 
++// Cards pushed for one game, if its `preview` event has arrived.
++export function usePreviewHands(id: string | number): Hands | undefined {
++    return useSyncExternalStore(subscribe, () => previews.get(String(id)));
++}
++
+ // Odds for every market we have seen. Use with get_odds(map, id).
+ export function useAllOdds() {
+     return useSyncExternalStore(subscribe, () => known);
+diff --git a/src/pages/home/AccumulatorChoices.tsx b/src/pages/home/AccumulatorChoices.tsx
+index ac684e8..2e606a8 100644
+--- a/src/pages/home/AccumulatorChoices.tsx
++++ b/src/pages/home/AccumulatorChoices.tsx
+@@ -3,9 +3,11 @@ import { Players } from "../../store/replay.store";
+ 
+ import { Side } from "./Accumulator.utils";
+ import SplitBar from "./SplitBar";
++import PlayerHands from "./PlayerHands";
+ 
+ interface Prop {
+     id: string; // accumulator id (stored in choosenBet.game_id)
++    game_id: string; // the match on this leg, used to look up its cards
+     index: number; // leg position, also the position in the combo
+     leg_count: number;
+     teams: Players;
+@@ -27,6 +29,7 @@ interface Prop {
+ 
+ export default function AccumulatorChoices({
+     id,
++    game_id,
+     index,
+     leg_count,
+     teams,
+@@ -67,6 +70,7 @@ export default function AccumulatorChoices({
+     return (
+         <div className="mt-2">
+             <p className="text-[10px] text-white/50 mb-1">Match {index + 1}</p>
++            <PlayerHands game_id={game_id} teams={teams} />
+             <div className="flex items-center gap-2 sm:gap-4">
+                 {sides.map((side, i) => (
+                     <div key={side.key} className="contents">
+diff --git a/src/pages/home/Choices.tsx b/src/pages/home/Choices.tsx
+index aa8d025..59811d6 100644
+--- a/src/pages/home/Choices.tsx
++++ b/src/pages/home/Choices.tsx
+@@ -1,6 +1,7 @@
+ import { Players } from "../../store/replay.store";
+ import { useGameOdds } from "../../hooks/useOdds";
+ import SplitBar from "./SplitBar";
++import PlayerHands from "./PlayerHands";
+ 
+ interface Prop {
+     id: string;
+@@ -67,6 +68,8 @@ export default function Choices({
+ 
+     return (
+         <div className="mt-2">
++            <PlayerHands game_id={id} teams={teams} />
++
+             <div className="flex items-center gap-2 sm:gap-4">
+                 {sides.map((side, i) => (
+                     <div key={side.key} className="contents">
+diff --git a/src/pages/home/PlayerHands.tsx b/src/pages/home/PlayerHands.tsx
+new file mode 100644
+index 0000000..b846ae9
+--- /dev/null
++++ b/src/pages/home/PlayerHands.tsx
+@@ -0,0 +1,71 @@
++import { Card_Info, suit_shapes } from "../../game/repaly.data";
++import { usePreviewHands } from "../../hooks/useOdds";
++import { Players, useReplayStore } from "../../store/replay.store";
++
++interface Prop {
++    game_id: string;
++    teams: Players;
++}
++
++const DOTS = ["bg-orange-500", "bg-blue-500"]; // hands[0], hands[1]
++
++function MiniCard({ suit, number }: Card_Info) {
++    const shape = suit_shapes[suit];
++    const src = `/assets/phaser/shapes/${shape}.png`;
++
++    return (
++        <div
++            role="img"
++            aria-label={`${shape} ${number}`}
++            className="relative flex aspect-[5/8] w-full max-w-9 items-center justify-center rounded bg-white"
++        >
++            <span className="absolute left-0.5 top-0.5 text-[10px] font-bold leading-none text-[#681f3d]">
++                {number}
++            </span>
++            {shape === "whot" ? (
++                <img src={src} alt="" className="w-3/4" />
++            ) : (
++                // The shape images are white, so use them as a mask and
++                // colour them like the cards on the game board.
++                <div
++                    className="aspect-square w-3/5 bg-[#873b61]"
++                    style={{
++                        maskImage: `url(${src})`,
++                        maskSize: "contain",
++                        maskRepeat: "no-repeat",
++                        maskPosition: "center",
++                    }}
++                />
++            )}
++        </div>
++    );
++}
++
++// Both players' dealt cards. Renders nothing until betting opens.
++export default function PlayerHands({ game_id, teams }: Prop) {
++    const from_list = useReplayStore(
++        (s) => s.replays.find((r) => r.id === game_id)?.hands,
++    );
++    const from_push = usePreviewHands(game_id);
++    const hands = from_list ?? from_push;
++
++    if (!hands) return null;
++
++    return (
++        <div className="mb-2 flex flex-col gap-1">
++            {hands.map((hand, i) => (
++                <div key={i} className="flex items-center gap-2">
++                    <div
++                        title={teams[i]?.full_name}
++                        className={`h-2 w-2 shrink-0 rounded-full ${DOTS[i]}`}
++                    />
++                    <div className="grid flex-1 grid-cols-6 justify-items-center gap-1">
++                        {hand.map((card, j) => (
++                            <MiniCard key={j} {...card} />
++                        ))}
++                    </div>
++                </div>
++            ))}
++        </div>
++    );
++}
+diff --git a/src/pages/home/UpcomingAccumulator.tsx b/src/pages/home/UpcomingAccumulator.tsx
+index 5086fe3..dd7425a 100644
+--- a/src/pages/home/UpcomingAccumulator.tsx
++++ b/src/pages/home/UpcomingAccumulator.tsx
+@@ -91,6 +91,7 @@ export default function UpcomingAccumulator({
+                 <AccumulatorChoices
+                     key={l.game_id}
+                     id={id}
++                    game_id={l.game_id}
+                     index={i}
+                     leg_count={legs.length}
+                     teams={l.players}
+diff --git a/src/store/replay.store.ts b/src/store/replay.store.ts
+index bc4050b..9343087 100644
+--- a/src/store/replay.store.ts
++++ b/src/store/replay.store.ts
+@@ -1,4 +1,5 @@
+ import { create } from "zustand";
++import type { Hands } from "../game/repaly.data";
+ 
+ export type Players = [
+     {
+@@ -26,6 +27,8 @@ export type replay = {
+     ends_at: string;
+     players: Players;
+     ended: boolean;
++    // Only sent once betting is open; absent while scheduled.
++    hands?: Hands;
+ };
+ 
+ export type accumulator = {

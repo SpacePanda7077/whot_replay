@@ -3,6 +3,7 @@ import { suit_shapes } from "../repaly.data";
 
 export class CardCounterAndAvatar {
     scene: Scene;
+    container: Phaser.GameObjects.Container;
     card_left_text: Phaser.GameObjects.Text;
     needed_shape: Phaser.GameObjects.Sprite;
     needed_shape_bg: Phaser.GameObjects.Rectangle;
@@ -25,6 +26,7 @@ export class CardCounterAndAvatar {
         player_name: string,
     ) {
         const container = this.scene.add.container(x, y);
+        this.container = container;
         const border = this.scene.add.circle(0, 50, 55, 0x703857);
         const avatar = this.scene.add
             .sprite(0, 50, "avatar_1")

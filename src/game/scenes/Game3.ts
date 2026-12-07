@@ -3,7 +3,7 @@ import { EventBus } from "../EventBus";
 
 import { GameOrganizer } from "../components/game_org/game.organizer";
 import { Players } from "../../store/replay.store";
-import { Card_Info, suit_shapes } from "../repaly.data";
+import { Card_Info, Hands, suit_shapes } from "../repaly.data";
 
 type Frame = {
     type: string;
@@ -126,16 +126,26 @@ export class Game3 extends Scene {
     }
 
     handle_events() {
+        EventBus.on("preview_hands", this.handle_preview);
         EventBus.once("game_start", this.handle_game_start);
         EventBus.on("frame", this.handle_frame_event);
         EventBus.on("game_end", this.handle_game_end);
     }
 
     cleanup_events() {
+        EventBus.off("preview_hands", this.handle_preview);
         EventBus.off("game_start", this.handle_game_start);
         EventBus.off("frame", this.handle_frame_event);
         EventBus.off("game_end", this.handle_game_end);
     }
+
+    // Betting is open: show both hands face up until the replay starts.
+    handle_preview = (data: { players: Players; hands: Hands }) => {
+        if (this.ready) return;
+        this.blind_cover.setVisible(false);
+        this.loading_text.setVisible(false);
+        this.organizer.show_preview(data.players, data.hands);
+    };
 
     handle_game_start = (data: {
         initial_deck: { suit: number; number: number }[];
@@ -145,6 +155,7 @@ export class Game3 extends Scene {
     }) => {
         this.hide_winner_screen();
         this.player_info = data.players;
+        this.organizer.clear_preview();
         this.blind_cover.setVisible(false);
         this.loading_text.setVisible(false);
         this.organizer.initialze_game(
@@ -419,7 +430,7 @@ export class Game3 extends Scene {
                 for (const p of this.organizer.players) {
                     p.avatar.deSelect_Suit();
                 }
-                const playing_card = player.cards.shift();
+                const playing_card = player.take_card(card_info);
                 if (playing_card) {
                     playing_card.reveal(
                         data.seq,
@@ -443,6 +454,12 @@ export class Game3 extends Scene {
                 for (let i = 0; i < data.payload.cards.length; i++) {
                     const playing_card = decks.shift();
                     if (playing_card) {
+                        // Turn it face up as the card that was really picked.
+                        const info = data.payload.cards[i];
+                        playing_card.show_face(
+                            suit_shapes[info.suit],
+                            info.number,
+                        );
                         playing_card.take_market(data.seq, p_index);
                     } else {
                         console.log("Cant Find Card In Market");
